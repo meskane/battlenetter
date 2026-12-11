@@ -5,40 +5,40 @@
 
 #define MAX_FILE_SIZE (1024 * 1024)
 
-static int read_handle(HANDLE file, char **out_data, size_t *out_size)
+static config_result read_handle(HANDLE file, char **out_data, size_t *out_size)
 {
     LARGE_INTEGER file_size;
     if (!GetFileSizeEx(file, &file_size))
     {
-        return 1;
+        return CONFIG_ERR_SIZE;
     }
 
     if (file_size.QuadPart <= 0 || file_size.QuadPart > MAX_FILE_SIZE)
     {
-        return 1;
+        return CONFIG_ERR_SIZE;
     }
     size_t size = (size_t)file_size.QuadPart;
 
     char *data = malloc(size + 1);
     if (data == NULL)
     {
-        return 1;
+        return CONFIG_ERR_MEMORY;
     }
 
     DWORD bytes_read = 0;
     if (!ReadFile(file, data, (DWORD)size, &bytes_read, NULL) || bytes_read != size)
     {
         free(data);
-        return 1;
+        return CONFIG_ERR_READ;
     }
 
     data[size] = '\0';
     *out_data = data;
     *out_size = size;
-    return 0;
+    return CONFIG_OK;
 }
 
-static int read_file(const wchar_t *path, char **out_data, size_t *out_size)
+static config_result read_file(const wchar_t *path, char **out_data, size_t *out_size)
 {
     *out_data = NULL;
     *out_size = 0;
@@ -47,10 +47,10 @@ static int read_file(const wchar_t *path, char **out_data, size_t *out_size)
                               FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE)
     {
-        return 1;
+        return CONFIG_ERR_OPEN;
     }
 
-    int result = read_handle(file, out_data, out_size);
+    config_result result = read_handle(file, out_data, out_size);
     CloseHandle(file);
     return result;
 }
@@ -80,7 +80,7 @@ static wchar_t *config_path(void)
     return path;
 }
 
-int config_read(char **out_data, size_t *out_size)
+config_result config_read(char **out_data, size_t *out_size)
 {
     *out_data = NULL;
     *out_size = 0;
@@ -88,10 +88,30 @@ int config_read(char **out_data, size_t *out_size)
     wchar_t *path = config_path();
     if (path == NULL)
     {
-        return 1;
+        return CONFIG_ERR_PATH;
     }
 
-    int result = read_file(path, out_data, out_size);
+    config_result result = read_file(path, out_data, out_size);
     free(path);
     return result;
+}
+
+const char *config_result_message(config_result result)
+{
+    switch (result)
+    {
+    case CONFIG_OK:
+        return "success";
+    case CONFIG_ERR_PATH:
+        return "could not determine the config path (is APPDATA set?)";
+    case CONFIG_ERR_OPEN:
+        return "could not open the config file (is Battle.net installed?)";
+    case CONFIG_ERR_SIZE:
+        return "config file is empty or too large";
+    case CONFIG_ERR_MEMORY:
+        return "out of memory";
+    case CONFIG_ERR_READ:
+        return "could not read the config file";
+    }
+    return "unknown error";
 }

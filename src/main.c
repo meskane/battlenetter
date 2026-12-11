@@ -8,11 +8,12 @@ int main(void)
     char *config_data;
     size_t config_size;
 
-    int result = config_read(&config_data, &config_size);
-    if (result != 0)
+    config_result result = config_read(&config_data, &config_size);
+    if (result != CONFIG_OK)
     {
-        fputs("Could not read the Battle.net config.\n", stderr);
-        return result;
+        fprintf(stderr, "Could not read the Battle.net config: %s\n",
+                config_result_message(result));
+        return 1;
     }
     printf("Read %zu bytes successfully.\n", config_size);
 
