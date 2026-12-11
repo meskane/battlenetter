@@ -1,5 +1,7 @@
 #include "config.h"
+#include "cJSON.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <windows.h>
 
@@ -82,9 +84,6 @@ static wchar_t *config_path(void)
 
 config_result config_read(char **out_data, size_t *out_size)
 {
-    *out_data = NULL;
-    *out_size = 0;
-
     wchar_t *path = config_path();
     if (path == NULL)
     {
@@ -112,6 +111,41 @@ const char *config_result_message(config_result result)
         return "out of memory";
     case CONFIG_ERR_READ:
         return "could not read the config file";
+    case CONFIG_ERR_PARSE:
+        return "config file is not valid JSON";
+    case CONFIG_ERR_FORMAT:
+        return "config file does not contain the saved accounts list";
     }
     return "unknown error";
+}
+
+config_result config_load_accounts(void)
+{
+    char *data = NULL;
+    size_t size = 0;
+
+    config_result result = config_read(&data, &size);
+    if (result != CONFIG_OK)
+    {
+        return result;
+    }
+
+    cJSON *root = cJSON_Parse(data);
+    free(data);
+    if (root == NULL)
+    {
+        return CONFIG_ERR_PARSE;
+    }
+
+    cJSON *client = cJSON_GetObjectItemCaseSensitive(root, "Client");
+    cJSON *names = cJSON_GetObjectItemCaseSensitive(client, "SavedAccountNames");
+    if (!cJSON_IsString(names))
+    {
+        cJSON_Delete(root);
+        return CONFIG_ERR_FORMAT;
+    }
+
+    printf("%s\n", names->valuestring);
+    cJSON_Delete(root);
+    return CONFIG_OK;
 }
