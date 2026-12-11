@@ -15,16 +15,29 @@ typedef enum
     CONFIG_ERR_FORMAT,
 } config_result;
 
-/*
- * Reads %APPDATA%\Battle.net\Battle.net.config into a NUL-terminated heap buffer.
- *
- * Returns CONFIG_OK on success; the caller owns *out_data and must free() it.
- * On failure, returns an error code and sets *out_data to NULL and *out_size to 0.
- */
-config_result config_read(char **out_data, size_t *out_size);
+/* Owned by the caller; release with config_accounts_free. */
+typedef struct
+{
+    char *buffer;
+    char **names;
+    size_t count;
+} config_accounts;
 
-/* Loads and prints the saved account names. Temporary: will return them in step 3. */
-config_result config_load_accounts(void);
+/*
+ * Loads the saved Battle.net accounts (email addresses) from the config.
+ *
+ * Returns CONFIG_OK on success; the caller must release *out_accounts with
+ * config_accounts_free(). An empty SavedAccountNames is a success with
+ * count 0; a missing SavedAccountNames key is CONFIG_ERR_FORMAT. On failure,
+ * returns an error code and leaves *out_accounts empty.
+ */
+config_result config_load_accounts(config_accounts *out_accounts);
+
+/*
+ * Frees the accounts' storage, resets the struct to empty,
+ * and is safe to call on an already-empty struct.
+ */
+void config_accounts_free(config_accounts *accounts);
 
 /* Returns a short static description of `result`; do not free it. */
 const char *config_result_message(config_result result);

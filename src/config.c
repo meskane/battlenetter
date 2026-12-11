@@ -1,13 +1,13 @@
 #include "config.h"
 #include "cJSON.h"
 
-#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <windows.h>
 
 #define MAX_FILE_SIZE (1024 * 1024)
 
-static config_result read_handle(HANDLE file, char **out_data, size_t *out_size)
+static config_result read_handle(HANDLE file, char **out_data)
 {
     LARGE_INTEGER file_size;
     if (!GetFileSizeEx(file, &file_size))
@@ -36,15 +36,11 @@ static config_result read_handle(HANDLE file, char **out_data, size_t *out_size)
 
     data[size] = '\0';
     *out_data = data;
-    *out_size = size;
     return CONFIG_OK;
 }
 
-static config_result read_file(const wchar_t *path, char **out_data, size_t *out_size)
+static config_result read_file(const wchar_t *path, char **out_data)
 {
-    *out_data = NULL;
-    *out_size = 0;
-
     HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
                               FILE_ATTRIBUTE_NORMAL, NULL);
     if (file == INVALID_HANDLE_VALUE)
@@ -52,7 +48,7 @@ static config_result read_file(const wchar_t *path, char **out_data, size_t *out
         return CONFIG_ERR_OPEN;
     }
 
-    config_result result = read_handle(file, out_data, out_size);
+    config_result result = read_handle(file, out_data);
     CloseHandle(file);
     return result;
 }
@@ -82,15 +78,22 @@ static wchar_t *config_path(void)
     return path;
 }
 
-config_result config_read(char **out_data, size_t *out_size)
+/*
+ * Reads the Battle.net config into a NUL-terminated heap buffer.
+ * On success the caller owns *out_data and must free() it; on failure
+ * returns an error code with *out_data NULL.
+ */
+static config_result config_read(char **out_data)
 {
+    *out_data = NULL;
+
     wchar_t *path = config_path();
     if (path == NULL)
     {
         return CONFIG_ERR_PATH;
     }
 
-    config_result result = read_file(path, out_data, out_size);
+    config_result result = read_file(path, out_data);
     free(path);
     return result;
 }
@@ -119,12 +122,42 @@ const char *config_result_message(config_result result)
     return "unknown error";
 }
 
-config_result config_load_accounts(void)
+static config_result split_accounts(const char *list, config_accounts *out_accounts)
 {
-    char *data = NULL;
-    size_t size = 0;
+    size_t slots = 1;
+    for (const char *p = list; *p != '\0'; p++)
+    {
+        if (*p == ',')
+        {
+            slots++;
+        }
+    }
 
-    config_result result = config_read(&data, &size);
+    out_accounts->buffer = _strdup(list);
+    out_accounts->names = malloc(slots * sizeof *out_accounts->names);
+    if (out_accounts->buffer == NULL || out_accounts->names == NULL)
+    {
+        config_accounts_free(out_accounts);
+        return CONFIG_ERR_MEMORY;
+    }
+
+    for (char *name = strtok(out_accounts->buffer, ","); name != NULL; name = strtok(NULL, ","))
+    {
+        out_accounts->names[out_accounts->count++] = name;
+    }
+
+    return CONFIG_OK;
+}
+
+config_result config_load_accounts(config_accounts *out_accounts)
+{
+    out_accounts->buffer = NULL;
+    out_accounts->names = NULL;
+    out_accounts->count = 0;
+
+    char *data = NULL;
+
+    config_result result = config_read(&data);
     if (result != CONFIG_OK)
     {
         return result;
@@ -145,7 +178,16 @@ config_result config_load_accounts(void)
         return CONFIG_ERR_FORMAT;
     }
 
-    printf("%s\n", names->valuestring);
+    result = split_accounts(names->valuestring, out_accounts);
     cJSON_Delete(root);
-    return CONFIG_OK;
+    return result;
+}
+
+void config_accounts_free(config_accounts *accounts)
+{
+    free(accounts->buffer);
+    free(accounts->names);
+    accounts->buffer = NULL;
+    accounts->names = NULL;
+    accounts->count = 0;
 }
